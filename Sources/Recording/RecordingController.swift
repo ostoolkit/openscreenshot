@@ -18,7 +18,7 @@ final class RecordingController: ObservableObject {
 
     // MARK: - Starting
 
-    func start(areaRect: NSRect, on screen: NSScreen, gif: Bool) {
+    func start(areaRect: NSRect, on screen: NSScreen, gif: Bool, countdownOverride: Int? = nil) {
         guard !isRecording else { return }
         Task {
             do {
@@ -41,14 +41,15 @@ final class RecordingController: ObservableObject {
                 config.height = Int(local.height * scale)
 
                 await self.beginRecording(filter: filter, config: config, gif: gif,
-                                          screen: screen, areaRect: areaRect)
+                                          screen: screen, areaRect: areaRect,
+                                          countdownOverride: countdownOverride)
             } catch {
                 self.failStart(error)
             }
         }
     }
 
-    func start(windowID: CGWindowID, gif: Bool) {
+    func start(windowID: CGWindowID, gif: Bool, countdownOverride: Int? = nil) {
         guard !isRecording else { return }
         Task {
             do {
@@ -66,7 +67,8 @@ final class RecordingController: ObservableObject {
 
                 await self.beginRecording(filter: filter, config: config, gif: gif,
                                           screen: screen ?? NSScreen.screens[0],
-                                          areaRect: Coordinates.appKitRect(fromCG: window.frame))
+                                          areaRect: Coordinates.appKitRect(fromCG: window.frame),
+                                          countdownOverride: countdownOverride)
             } catch {
                 self.failStart(error)
             }
@@ -94,10 +96,12 @@ final class RecordingController: ObservableObject {
                                 config: SCStreamConfiguration,
                                 gif: Bool,
                                 screen: NSScreen,
-                                areaRect: NSRect) async {
+                                areaRect: NSRect,
+                                countdownOverride: Int? = nil) async {
         // Countdown before any overlays come up.
+        let countdownSecs = countdownOverride ?? settings.countdownSeconds
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            CountdownOverlay.show(seconds: settings.countdownSeconds, on: screen) {
+            CountdownOverlay.show(seconds: countdownSecs, on: screen) {
                 cont.resume()
             }
         }
@@ -151,6 +155,7 @@ final class RecordingController: ObservableObject {
         NSLog("Recording failed to start: \(error)")
         Toast.show("Recording failed: \(error.localizedDescription)", systemImage: "xmark.circle.fill")
         AppServices.shared.statusItem.configureIdle()
+        AppServices.shared.capture.failExternalIfActive()
     }
 
     private func handleStreamError(_ error: Error) {

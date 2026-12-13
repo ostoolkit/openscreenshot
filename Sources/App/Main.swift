@@ -24,9 +24,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
-    // Opening an image file with the app routes into the annotation editor.
+    // Handle `openscreenshot://` URL scheme actions and image files opened into the editor.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            if url.scheme?.lowercased() == "openscreenshot" {
+                AppServices.shared.capture.handleExternalURL(url)
+                continue
+            }
             if let image = NSImage(contentsOf: url)?.cgImage {
                 EditorWindowController.open(image: image, sourceURL: url)
             }

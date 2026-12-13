@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.0.0 — unreleased
+## 1.1.0 — 2026-12-14
+
+- Custom `openscreenshot://` URL scheme (`target-window`, `capture-window`, `record-window`) for external app integration and bug-reporting workflows
+- Target Window Capture Mode: highlights a specific window by `CGWindowID` and floats an adaptive quick-action toolbar outside the window (automatically picking bottom, top, right, or left based on available screen space) with Record Selection, Record Window, Screenshot Selection, and Screenshot Window actions
+- Optional `out` export directory, `callback` URL delivery (`status`, `file`, `kind`), and `countdown` override for external capture requests
+
+## 1.0.0
 
 Initial release.
 

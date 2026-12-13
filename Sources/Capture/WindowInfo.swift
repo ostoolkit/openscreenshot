@@ -77,4 +77,29 @@ struct WindowInfo: Equatable {
     static func window(at cgPoint: CGPoint, in windows: [WindowInfo]) -> WindowInfo? {
         windows.first { $0.cgFrame.contains(cgPoint) }
     }
+
+    /// Look up a specific window by `CGWindowID` (checking on-screen windows first,
+    /// then falling back to a direct `optionIncludingWindow` query).
+    static func window(withID targetID: CGWindowID) -> WindowInfo? {
+        if let match = onScreenWindows().first(where: { $0.windowID == targetID }) {
+            return match
+        }
+        guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], targetID) as? [[String: Any]],
+              let entry = list.first,
+              let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
+              let boundsDict = entry[kCGWindowBounds as String] as? [String: CGFloat] else {
+            return nil
+        }
+        let frame = CGRect(x: boundsDict["X"] ?? 0, y: boundsDict["Y"] ?? 0,
+                           width: boundsDict["Width"] ?? 0, height: boundsDict["Height"] ?? 0)
+        guard frame.width >= 40, frame.height >= 40 else { return nil }
+        return WindowInfo(
+            windowID: targetID,
+            cgFrame: frame,
+            title: entry[kCGWindowName as String] as? String ?? "",
+            ownerName: entry[kCGWindowOwnerName as String] as? String ?? "",
+            ownerPID: pid,
+            layer: entry[kCGWindowLayer as String] as? Int ?? 0
+        )
+    }
 }

@@ -6,6 +6,93 @@ import SwiftUI
 @MainActor
 final class CaptureController {
     private var services: AppServices { AppServices.shared }
+    private var activeExternalRequest: ExternalCaptureRequest?
+
+    // MARK: - External URL scheme (`openscreenshot://`)
+
+    func handleExternalURL(_ url: URL) {
+        guard let request = ExternalCaptureRequest.parse(url) else {
+            NSLog("Ignoring invalid OpenScreenshot URL: \(url.absoluteString)")
+            return
+        }
+        guard PermissionsManager.ensureScreenRecording() else {
+            notifyExternalCancelled(request)
+            return
+        }
+        guard let window = WindowInfo.window(withID: request.windowID) else {
+            Toast.show("Target window not found", systemImage: "exclamationmark.circle.fill")
+            notifyExternalCancelled(request)
+            return
+        }
+
+        activeExternalRequest = request
+
+        switch request.action {
+        case .captureWindow:
+            captureWindowImmediate(window)
+        case .recordWindow:
+            services.recording.start(
+                windowID: window.windowID,
+                gif: false,
+                countdownOverride: request.countdownOverride
+            )
+        case .targetWindow:
+            TargetWindowOverlayController.show(window: window) { [weak self] action in
+                self?.handleTargetWindowAction(action, window: window)
+            }
+        }
+    }
+
+    private func handleTargetWindowAction(_ action: TargetWindowAction, window: WindowInfo) {
+        let countdown = activeExternalRequest?.countdownOverride
+        switch action {
+        case .screenshotWindow:
+            captureWindowImmediate(window)
+        case .screenshotSelection:
+            SelectionOverlayController.begin(purpose: .screenshot) { [weak self] outcome in
+                self?.handle(outcome)
+            }
+        case .recordWindow:
+            services.recording.start(
+                windowID: window.windowID,
+                gif: false,
+                countdownOverride: countdown
+            )
+        case .recordSelection:
+            guard !services.recording.isRecording else { return }
+            SelectionOverlayController.begin(purpose: .recordVideo) { [weak self] outcome in
+                self?.handle(outcome)
+            }
+        case .cancel:
+            if let req = activeExternalRequest {
+                activeExternalRequest = nil
+                notifyExternalCancelled(req)
+            }
+        }
+    }
+
+    private func captureWindowImmediate(_ info: WindowInfo) {
+        Task {
+            await self.withIconsHiddenIfConfigured {
+                do {
+                    let image = try await self.services.captureEngine.captureWindow(
+                        windowID: info.windowID)
+                    let screen = NSScreen.screens.first { $0.cgFrame.intersects(info.cgFrame) }
+                    let canvas: CanvasStyle = self.services.settings.captureWindowShadow
+                        ? .windowCapture : .plain
+                    self.finishImage(image, scale: screen?.backingScaleFactor ?? 2, canvas: canvas)
+                } catch {
+                    self.fail(error)
+                }
+            }
+        }
+    }
+
+    private func notifyExternalCancelled(_ request: ExternalCaptureRequest) {
+        if let callback = request.buildCallbackURL(status: "cancelled") {
+            NSWorkspace.shared.open(callback)
+        }
+    }
 
     // MARK: - Entry points
 
@@ -101,6 +188,10 @@ final class CaptureController {
     private func handle(_ outcome: SelectionOutcome) {
         switch outcome {
         case .cancelled:
+            if let req = activeExternalRequest {
+                activeExternalRequest = nil
+                notifyExternalCancelled(req)
+            }
             break
 
         case let .areaImage(image, rect, screen, purpose, timerDelay):
@@ -150,7 +241,12 @@ final class CaptureController {
 
         case let .recordArea(rect, screen, gif):
             services.settings.lastSelectionRect = rect
-            services.recording.start(areaRect: rect, on: screen, gif: gif)
+            services.recording.start(
+                areaRect: rect,
+                on: screen,
+                gif: gif,
+                countdownOverride: activeExternalRequest?.countdownOverride
+            )
 
         case let .scrollArea(rect, screen):
             services.settings.lastSelectionRect = rect
@@ -216,14 +312,51 @@ final class CaptureController {
             CaptureStore.copyToClipboard(capture)
         }
         services.history.add(capture)
+
+        if let request = activeExternalRequest {
+            activeExternalRequest = nil
+            var deliveredURL = capture.bestURL
+            if let outDir = request.outputDir {
+                try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+                let ext = capture.storeURL.pathExtension
+                let baseName = FileNamer.filename(
+                    template: services.settings.filenameTemplate,
+                    date: capture.createdAt,
+                    ext: ext
+                )
+                let dest = FileNamer.uniqueURL(directory: outDir, filename: baseName)
+                do {
+                    try FileManager.default.copyItem(at: capture.storeURL, to: dest)
+                    deliveredURL = dest
+                } catch {
+                    NSLog("Failed to export capture to external outDir: \(error)")
+                }
+            }
+            if let callback = request.buildCallbackURL(status: "ok", file: deliveredURL, kind: capture.kind) {
+                NSWorkspace.shared.open(callback)
+            }
+            if !request.suppressOverlay && services.settings.showQuickAccessOverlay {
+                services.overlay.show(capture)
+            }
+            return
+        }
+
         if services.settings.showQuickAccessOverlay {
             services.overlay.show(capture)
+        }
+    }
+
+    func failExternalIfActive() {
+        if let req = activeExternalRequest {
+            activeExternalRequest = nil
+            notifyExternalCancelled(req)
         }
     }
 
     private func fail(_ error: Error) {
         NSLog("Capture failed: \(error)")
         Toast.show(error.localizedDescription, systemImage: "xmark.circle.fill")
+        failExternalIfActive()
     }
 
     private func withIconsHiddenIfConfigured(_ body: @escaping () async -> Void) async {

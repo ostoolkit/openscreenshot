@@ -36,6 +36,10 @@ Built entirely in Swift + SwiftUI on top of ScreenCaptureKit.
 - Capture History window (restore, copy, re-edit, pin, delete)
 - Hide desktop icons (wallpaper overlay, no Finder restart)
 - Fully rebindable global hotkeys, menu bar app (no Dock icon)
+- `openscreenshot://` URL scheme for external app integration:
+  - `openscreenshot://target-window?windowId=<CGWindowID>&session=<id>&out=<dir>&callback=<url>&countdown=0`
+    highlights the target window and shows an adaptive quick-action toolbar outside the window (bottom, top, right, or left depending on available screen space) for Record Area, Record Window, Screenshot Area, and Screenshot Window
+  - `openscreenshot://capture-window?windowId=<CGWindowID>...` and `openscreenshot://record-window?windowId=<CGWindowID>...` for immediate window capture/recording
 
 A cloud upload service is intentionally out of scope for now.
 
